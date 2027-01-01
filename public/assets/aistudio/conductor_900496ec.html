@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BMTC ETM Prototype</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#10151c;--panel:#1a222d;--lcd:#b7e4a0;--lcdt:#122010;--tx:#e8edf3;--mut:#8b98a8;--acc:#f5a623;--ok:#3fb950;--bd:#2c3745}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#e9edf2;--panel:#fff;--tx:#14202b;--mut:#5b6b7b;--bd:#cdd5de}}
+:root[data-theme="light"]{--bg:#e9edf2;--panel:#fff;--tx:#14202b;--mut:#5b6b7b;--bd:#cdd5de}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;max-width:520px;margin:0 auto;padding-bottom:70px}
+header{background:#0c5a2a;color:#fff;padding:10px 14px;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:17px}header small{opacity:.85;display:block}
+.lcd{background:var(--lcd);color:var(--lcdt);font-family:"Courier New",monospace;padding:10px 12px;margin:12px;border-radius:8px;border:3px solid #6e8f60;font-size:14px;line-height:1.5}
+.card{background:var(--panel);border:1px solid var(--bd);border-radius:12px;margin:12px;padding:12px}
+label{font-size:12px;color:var(--mut);display:block;margin:8px 0 4px}
+select,button{font:inherit}
+select{width:100%;padding:12px;border-radius:8px;background:var(--bg);color:var(--tx);border:1px solid var(--bd)}
+.row{display:flex;gap:10px;align-items:center}
+.pax{display:flex;align-items:center;justify-content:center;gap:18px;margin:6px 0}
+.pax button{width:52px;height:52px;border-radius:50%;border:0;background:var(--bd);color:var(--tx);font-size:26px}
+.pax span{font-size:34px;font-weight:700;min-width:44px;text-align:center}
+.big{width:100%;padding:16px;border:0;border-radius:10px;background:var(--acc);color:#1b1200;font-weight:700;font-size:18px;margin-top:8px}
+.sm{padding:10px 14px;border:0;border-radius:8px;background:var(--ok);color:#06200c;font-weight:600}
+.sm.g{background:var(--bd);color:var(--tx)}
+.sm:disabled{opacity:.55;cursor:not-allowed}
+.stop-note{font-size:12px;color:var(--mut);line-height:1.5;margin-top:10px}
+.ticket{background:#fffef6;color:#222;font-family:"Courier New",monospace;font-size:13px;padding:12px;margin:12px;border-radius:4px;border-top:6px dashed #bbb;border-bottom:6px dashed #bbb;white-space:pre-wrap}
+nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:520px;display:flex;background:var(--panel);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;padding:14px 4px;background:none;border:0;color:var(--mut);font-weight:600}
+nav button.on{color:var(--acc);box-shadow:inset 0 3px 0 var(--acc)}
+.bar{display:flex;align-items:center;gap:8px;font-size:12px;margin:5px 0}
+.bar i{display:block;height:14px;background:var(--ok);border-radius:3px;min-width:2px}
+.bar span:first-child{width:46%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+canvas{width:100%;height:220px;background:var(--bg);border-radius:8px;border:1px solid var(--bd)}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:13px}.kv div{background:var(--bg);padding:8px;border-radius:6px}.kv b{display:block;font-size:15px}
+.hide{display:none}
+</style></head><body>
+<header><div><b>BMTC ETM <small>Prototype · demo fares</small></b></div><div style="text-align:right"><small id="hdrRoute"></small><small id="clock"></small></div></header>
+
+<div class="card" style="margin-bottom:6px">
+ <label for="routeMode">CHOOSE MODE</label>
+ <select id="routeMode" onchange="changeRoute()">
+  <option value="demo378">🚌 Route 378 · simulated journey (no GPS)</option>
+  <option value="live">📡 Live GPS · original route (future)</option>
+ </select>
+ <div class="stop-note" id="routeHelp" role="status"></div>
+</div>
+<section id="t-issue">
+ <div class="lcd" id="lcd"></div>
+ <div class="card">
+  <label>FROM STAGE</label><select id="from"></select>
+  <label>TO STAGE</label><select id="to"></select>
+  <label>PASSENGERS</label>
+  <div class="pax"><button onclick="pax(-1)">−</button><span id="paxn">1</span><button onclick="pax(1)">+</button></div>
+  <div style="text-align:center;font-size:20px">Fare: <b>₹<span id="fare">0</span></b></div>
+  <button class="big" onclick="issue()">ISSUE TICKET</button>
+ </div>
+ <div id="ticketBox"></div>
+</section>
+
+<section id="t-load" class="hide">
+ <div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap"><div><small style="color:var(--mut)">Bus is at</small><div id="curName" style="font-weight:700;font-size:17px"></div></div><button class="sm" id="nextStageBtn" onclick="nextStage()">Arrived at next stop ▶</button></div><div class="stop-note" id="stageMsg" role="status">When the bus reaches a stop, tap the button. Passengers whose tickets end there will get off automatically.</div></div>
+ <div class="card"><div class="kv" id="sum"></div></div>
+ <div class="card"><b>Passengers onboard per segment</b><div id="bars"></div></div>
+ <div class="card"><b>Origin → Destination</b><div id="od" style="font-size:13px;margin-top:6px"></div></div>
+</section>
+
+<section id="t-track" class="hide">
+ <div class="card">
+  <div class="row"><button class="sm" id="gpsBtn" onclick="toggleGps(false)">Start GPS</button><button class="sm g" id="demoBtn" onclick="toggleGps(true)">Demo movement</button></div>
+  <div style="font-size:12px;color:var(--mut);margin-top:8px" id="gpsMsg">Tracking off.</div>
+ </div>
+ <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><small style="color:var(--mut)">Current stop</small><div id="trackStopName" style="font-weight:700"></div></div><button class="sm" id="trackNextBtn" onclick="nextStage()">Arrived at next stop ▶</button></div><div class="stop-note">Tap when arriving at a stop to update the onboard count and passenger app immediately.</div></div>
+ <div class="card" id="stopConfigCard">
+  <b>📍 Automatic stop detection</b>
+  <div class="stop-note">Save the real GPS location of every stop once, or enter verified coordinates. When live GPS stays within 100 m of the NEXT stop for 8 seconds, the bus advances automatically and passengers getting off are removed. You can still use the manual stop button.</div>
+  <label for="stopSelect">STOP TO CONFIGURE</label><select id="stopSelect" onchange="showStopConfig()"></select>
+  <div class="row" style="flex-wrap:wrap;margin-top:8px"><button class="sm" onclick="captureStop()">📍 Save current GPS as stop</button><button class="sm g" onclick="removeStop()">Clear stop GPS</button></div>
+  <label for="stopLat">Latitude</label><input id="stopLat" type="number" step="any" placeholder="e.g. 12.9716" style="width:100%;padding:10px;border-radius:8px">
+  <label for="stopLng">Longitude</label><input id="stopLng" type="number" step="any" placeholder="e.g. 77.5946" style="width:100%;padding:10px;border-radius:8px">
+  <button class="sm g" onclick="saveStopManual()" style="margin-top:8px">Save coordinates</button>
+  <div class="stop-note" id="autoMsg" role="status">Configure GPS locations to enable auto-arrival.</div>
+ </div>
+ <div class="card" id="demoControls" style="display:none">
+  <b>🚌 Road-following route 378 simulation</b>
+  <label for="demoSpeed">SIMULATION SPEED</label>
+  <select id="demoSpeed" onchange="setDemoSpeed(this.value)">
+   <option value="4">Relaxed · 4× travel speed</option>
+   <option value="10" selected>Presentation · 10× (smooth)</option>
+   <option value="22">Quick demo · 22×</option>
+  </select>
+  <div class="stop-note" id="demoProgress" role="status">Bus is waiting at the first stop.</div>
+  <div style="height:9px;background:var(--bd);border-radius:8px;overflow:hidden;margin-top:10px"><div id="demoProgressBar" style="width:0%;height:100%;background:var(--ok);transition:width .3s linear"></div></div>
+  <div class="stop-note">The demo fetches a driving-road route once from the public OSRM service (then caches it). Movement follows road bends and turns. Routing is an approximation, not a verified BMTC street-by-street bus path. Keep this tab open.</div>
+ </div>
+ <div class="card"><div class="kv" id="loc"></div><canvas id="cv" width="480" height="220" style="margin-top:10px"></canvas></div>
+ <div class="card row"><button class="sm" onclick="exportData()">Export JSON</button><button class="sm g" onclick="resetAll()">Reset trip</button></div>
+</section>
+
+<nav><button class="on" onclick="tab('issue',this)">🎫 Ticket</button><button onclick="tab('load',this)">👥 Load</button><button onclick="tab('track',this)">📍 Track</button></nav>
+
+<script src="route378.js?v=road-eta-v3"></script>
+<script>
+// ---- Supabase (paste your values from Project Settings > API) ----
+const SUPABASE_URL="https://sukghngimlbjlyuzlsgh.supabase.co",SUPABASE_KEY="sb_publishable_btijRDJW_27bGgAj52-gSA_UdemMmv2";
+let sb=null,lastSent=0,uploading=false,pendingForcedBroadcast=false;
+try{if(window.supabase)sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY)}catch(e){console.error("Supabase unavailable",e)}
+// A rider is onboard from the stop they board, UNTIL (but not including) their destination.
+// At the final stop, everyone has exited, so the result correctly becomes zero.
+function onboardNow(){return st.tickets.filter(t=>t.from<=st.cur&&t.to>st.cur).reduce((a,b)=>a+b.pax,0)}
+async function broadcast(p,force=false){
+  if(!p)return;
+  if(!sb){$("gpsMsg").textContent="Supabase not loaded. Check internet connection.";return;}
+  if(uploading){if(force)pendingForcedBroadcast=true;return;}
+  if(!force&&Date.now()-lastSent<(routeMode==="demo378"?1050:3000))return;
+  uploading=true;lastSent=Date.now();
+  try{
+    const {error}=await sb.from("bus_live").upsert({
+      bus_id:ROUTE.bus,route:ROUTE.no,lat:p.lat,lng:p.lng,
+      speed:p.spd||0,onboard:onboardNow(),tickets_issued:st.tickets.length,stage:S[st.cur],
+      trip:st.trip,updated_at:new Date().toISOString()
+    },{onConflict:"bus_id"});
+    if(error)throw error;
+    $("gpsMsg").textContent=(demo!==null?"Simulated bus movement.":"Live GPS on.")+" · shared ✓ "+new Date().toLocaleTimeString();
+  }catch(e){
+    $("gpsMsg").textContent="Upload failed: "+(e.message||String(e));
+    console.error("Supabase upload failed:",e);
+  }finally{
+    uploading=false;
+    if(pendingForcedBroadcast){
+      pendingForcedBroadcast=false;
+      const latest=st.pts[st.pts.length-1];
+      if(latest)broadcast(latest,true);
+    }
+  }
+}
+// Two independent modes. The live/custom route and its saved stop locations are unchanged.
+// 378: key stops on the actual Kengeri -> Electronic City corridor, not every BMTC stop.
+// Stop locations sourced from OpenStreetMap/Mapcarta, with Gottigere being a locality centre.
+// The road demo follows a drivable road path from OSRM, not a verified BMTC or live GPS trace.
+const ROAD_378=window.Route378Road;
+const ROUTE_378={no:"378 (simulation)",bus:"DEMO-378-01",stops:ROAD_378.stops};
+const ROUTES={
+ demo378:{no:ROUTE_378.no,bus:ROUTE_378.bus,stages:ROUTE_378.stops.map(s=>s.name)},
+ live:{no:"335E (custom live)",bus:"KA-01-F-0000",stages:["Majestic","Shivajinagar","Richmond Circle","Domlur","Marathahalli","Kadubeesanahalli","Silk Board"]}
+};
+const fareFor=d=>5+3*d; // dummy fares, not BMTC fare data
+const newTrip=()=>({tickets:[],cur:0,pts:[],seq:0,trip:"TRIP-"+Date.now().toString(36).toUpperCase()});
+let routeMode="demo378";
+try{routeMode=localStorage.getItem("etm_selected_mode")==="live"?"live":"demo378"}catch(e){}
+let ROUTE=ROUTES[routeMode],S=ROUTE.stages;
+function readTrip(mode){try{const x=JSON.parse(localStorage.getItem(mode==="live"?"etm":"etm_378_demo")||"null");
+ if(x&&Array.isArray(x.tickets)&&Array.isArray(x.pts)&&Number.isInteger(x.cur)&&x.cur>=0&&x.cur<ROUTES[mode].stages.length)return x;
+ }catch(e){}return newTrip()}
+let st=readTrip(routeMode),n=1,watch=null,demo=null,demoFraction=0;
+const DEMO_TICK_MS=150,DEMO_SAMPLE_MS=800,DEMO_DRIVING_KMH=32;
+let demoRoad=null,demoArrivedAt=null,runId=0;
+let demoSpeedFactor=10,demoLastTick=0,demoLastSample=0;
+try{const v=Number(localStorage.getItem('etm_demo_speed'));if([4,10,22].includes(v))demoSpeedFactor=v;}catch(e){}
+function inferDemoFraction(){
+ if(routeMode!=='demo378'||st.cur>=S.length-1)return 0;
+ // Trip progress is already saved independently from the live route.
+ return Number.isFinite(st.demoFraction)?Math.min(1,Math.max(0,st.demoFraction)):0;
+}
+function setDemoSpeed(value){
+ const v=Number(value);if(![4,10,22].includes(v))return;
+ demoSpeedFactor=v;
+ try{localStorage.setItem('etm_demo_speed',String(v))}catch(e){}
+ renderDemoProgress();
+}
+function renderDemoProgress(){
+ const panel=$('demoControls');if(!panel)return;
+ if(routeMode!=='demo378'){panel.style.display='none';return}
+ panel.style.display='';$('demoSpeed').value=String(demoSpeedFactor);
+ const final=st.cur>=S.length-1;
+ const percent=final?100:Math.max(0,Math.min(100,Math.round(demoFraction*100)));
+ $('demoProgressBar').style.width=percent+'%';
+ if(final){$('demoProgress').textContent='Route complete · all passengers have alighted.';return}
+ const next=ROUTE_378.stops[st.cur+1];
+ if(!demoRoad){$('demoProgress').textContent='Road route not loaded yet. Press Simulate to fetch it.';return}
+ const leg=demoRoad.segments[st.cur];
+ const remaining=Math.max(0,leg.length*(1-demoFraction));
+ const normal=remaining/(DEMO_DRIVING_KMH*1000/3600);
+ const demoETA=normal/demoSpeedFactor;
+ const eta=demoArrivedAt!==null?'At stop · automatic passenger drop-off in '+Math.max(0,Math.ceil((3600-(performance.now()-demoArrivedAt))/1000))+'s':
+    'Next: '+next.name+' · '+ROAD_378.etaText(demoETA)+' demo time / '+ROAD_378.etaText(normal)+' normal speed';
+ $('demoProgress').textContent=(demo!==null?'🚌 Moving on roads · ':'⏸ Paused · ')+percent+'% · '+eta;
+}
+const save=()=>{try{localStorage.setItem(routeMode==="live"?"etm":"etm_378_demo",JSON.stringify(st))}catch(e){}};
+const $=id=>document.getElementById(id);
+setInterval(()=>$('clock').textContent=new Date().toLocaleTimeString(),1000);
+function applyModeUI(){
+ $('routeMode').value=routeMode;
+ $('hdrRoute').textContent=ROUTE.no+" · "+ROUTE.bus;
+ const is378=routeMode==='demo378';
+ $('routeHelp').textContent=is378?
+   'Demo only: 16 selected stops · Kengeri → Electronic City. Road routing is calculated from OpenStreetMap using OSRM; internet needed the first time. Not verified official BMTC alignment. No phone GPS required.':
+   'Future live mode: original custom 335E example. Save real stop coordinates, then track using phone GPS (HTTPS required).';
+ $('gpsBtn').style.display=is378?'none':'';
+ $('demoBtn').textContent=is378?'▶ Simulate route 378':'Demo movement';
+ $('stopConfigCard').style.display=is378?'none':'';
+ renderDemoProgress();
+ $('stopSelect').innerHTML=S.map((name,i)=>`<option value="${i}">${name}</option>`).join('');
+ showStopConfig();updateAutoMsg();
+}
+function changeRoute(){
+ const selected=$('routeMode').value;
+ if(selected!=="demo378"&&selected!=="live")return;
+ if(selected===routeMode)return;
+ stopAll();pendingForcedBroadcast=false;enteredAt=0;proximityStop=-1;demoFraction=0;demoArrivedAt=null;
+ routeMode=selected;ROUTE=ROUTES[selected];S=ROUTE.stages;st=readTrip(selected);demoFraction=inferDemoFraction();n=1;
+ try{localStorage.setItem('etm_selected_mode',selected)}catch(e){}
+ loadStopCoords();applyModeUI();fillFrom();lcd();renderLoad();renderTrack();$('ticketBox').innerHTML='';
+ $('stageMsg').textContent='Mode switched. This trip is saved separately from the other mode.';
+}
+
+function fillFrom(){ $("from").innerHTML=S.slice(0,-1).map((s,i)=>`<option value="${i}">${s}</option>`).join(""); $("from").value=st.cur<S.length-1?st.cur:0; fillTo(); }
+function fillTo(){const f=+$("from").value;$("to").innerHTML=S.map((s,i)=>i>f?`<option value="${i}">${s}</option>`:"").join("");calc()}
+function calc(){const d=+$("to").value-+$("from").value;$("fare").textContent=fareFor(d)*n;$("paxn").textContent=n}
+function pax(x){n=Math.max(1,Math.min(20,n+x));calc()}
+$("from").onchange=fillTo;$("to").onchange=calc;
+
+function lcd(){const t=st.tickets,p=t.reduce((a,b)=>a+b.pax,0),r=t.reduce((a,b)=>a+b.fare,0);
+ $("lcd").innerHTML=`TRIP ${st.trip}<br>TICKETS: ${t.length}  ONBOARD: ${onboardNow()}<br>BOARDED TOTAL: ${p} · COLLECTION: Rs ${r}<br>STAGE: ${S[st.cur].toUpperCase()}`}
+
+function issue(){
+ const f=+$("from").value,to=+$("to").value,d=to-f,last=st.pts[st.pts.length-1];
+ const t={no:"T"+String(++st.seq).padStart(5,"0"),time:Date.now(),from:f,to,pax:n,fare:fareFor(d)*n,lat:last?last.lat:null,lng:last?last.lng:null,trip:st.trip};
+ st.tickets.push(t);save();lcd();renderLoad();
+ $("ticketBox").innerHTML=`<div class="ticket">BMTC  ${ROUTE.no}
+Bus: ${ROUTE.bus}
+${new Date(t.time).toLocaleString()}
+-------------------------
+From: ${S[f]}
+To  : ${S[to]}
+Pax : ${n}   Fare: Rs ${t.fare}
+Ticket: ${t.no}
+${t.lat?("Loc: "+t.lat.toFixed(4)+","+t.lng.toFixed(4)):"Loc: n/a"}
+-------------------------
+ Keep ticket till you alight</div>`;
+ n=1;calc();
+ if(last)broadcast(last,true);
+}
+
+// Stop coordinates belong to this device/browser, NOT the Supabase table.
+// No coordinates are fabricated. Record accurate stop positions during a route survey.
+const STOP_RADIUS_M=100,STOP_DWELL_MS=8000,MAX_ACC_M=80;
+let stopCoords={};
+function loadStopCoords(){
+ if(routeMode==='demo378'){
+   stopCoords=Object.fromEntries(ROUTE_378.stops.map((p,i)=>[i,{lat:p.lat,lng:p.lng}]));
+ }else{
+   try{stopCoords=JSON.parse(localStorage.getItem('etm_stop_coords')||'{}')||{}}catch(e){stopCoords={}}
+ }
+}
+loadStopCoords();
+let enteredAt=0,proximityStop=-1,lastAutoStage=-1;
+function storeStopCoords(){if(routeMode==='demo378')return;localStorage.setItem('etm_stop_coords',JSON.stringify(stopCoords));showStopConfig();updateAutoMsg()}
+function showStopConfig(){const i=+$('stopSelect').value,c=stopCoords[i];$('stopLat').value=c?c.lat:'';$('stopLng').value=c?c.lng:'';updateAutoMsg()}
+function saveStopManual(){if(routeMode==='demo378')return;const i=+$('stopSelect').value,lat=Number($('stopLat').value),lng=Number($('stopLng').value);
+ if(!$('stopLat').value||!$('stopLng').value||!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180){$('autoMsg').textContent='Enter valid latitude and longitude.';return}
+ stopCoords[i]={lat,lng};storeStopCoords()}
+function captureStop(){if(routeMode==='demo378')return;const i=+$('stopSelect').value; if(!window.isSecureContext||!navigator.geolocation){$('autoMsg').textContent='Open the HTTPS site on your phone to record GPS.';return}
+ $('autoMsg').textContent='Getting precise location…';navigator.geolocation.getCurrentPosition(p=>{if(p.coords.accuracy>MAX_ACC_M){$('autoMsg').textContent='GPS accuracy '+Math.round(p.coords.accuracy)+' m is too weak. Try outside.';return}
+ stopCoords[i]={lat:p.coords.latitude,lng:p.coords.longitude};storeStopCoords();},e=>{$('autoMsg').textContent='GPS failed: '+e.message},{enableHighAccuracy:true,timeout:20000,maximumAge:0})}
+function removeStop(){if(routeMode==='demo378')return;delete stopCoords[+$('stopSelect').value];storeStopCoords()}
+function distanceMeters(a,b,c,d){const r=Math.PI/180,x=(c-a)*r,y=(d-b)*r,lat1=a*r,lat2=c*r;const h=Math.sin(x/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin(y/2)**2;return 12742000*Math.asin(Math.min(1,Math.sqrt(h)))}
+function updateAutoMsg(extra=''){const configured=Object.keys(stopCoords).length;
+ const next=st.cur+1;
+ $('autoMsg').textContent=extra|| (next>=S.length?'Route completed.':stopCoords[next]?`Auto-arrival armed for ${S[next]} (100 m, 8 s dwell). ${configured}/${S.length} stop positions saved.`:`Next stop ${S[next]} has no GPS coordinates. Save its location to enable auto-arrival. ${configured}/${S.length} saved.`)}
+function autoDetectStop(lat,lng,acc,isDemo=false){const next=st.cur+1,c=stopCoords[next];if(!c||next>=S.length){enteredAt=0;proximityStop=-1;updateAutoMsg();return}
+ if(!isDemo&&(!Number.isFinite(acc)||acc>MAX_ACC_M)){enteredAt=0;proximityStop=-1;updateAutoMsg('Waiting for accurate GPS (accuracy must be within 80 m).');return}
+ const d=distanceMeters(lat,lng,c.lat,c.lng);
+ if(d>STOP_RADIUS_M){enteredAt=0;proximityStop=-1;updateAutoMsg(`${S[next]}: ${Math.round(d)} m away. Will detect within ${STOP_RADIUS_M} m.`);return}
+ if(proximityStop!==next){proximityStop=next;enteredAt=Date.now()}
+ const elapsed=Date.now()-enteredAt;
+ const dwell=isDemo&&routeMode==='demo378'?3600:STOP_DWELL_MS;
+ if(elapsed>=dwell){enteredAt=0;proximityStop=-1;nextStage(true);return}
+ updateAutoMsg(`Near ${S[next]} (${Math.round(d)} m). Confirming arrival… ${Math.ceil((dwell-elapsed)/1000)} s`)
+}
+// Stop selector populated by applyModeUI() after initial setup.
+
+function nextStage(auto=false){
+ if(st.cur>=S.length-1){$("stageMsg").textContent="Last stop reached. Use Reset trip to begin a new journey.";return;}
+ st.cur++; enteredAt=0;proximityStop=-1;demoFraction=0;st.demoFraction=0;demoArrivedAt=null; // Confirmed manual or GPS arrival.
+ const alighted=st.tickets.filter(t=>t.to===st.cur && t.from<st.cur).reduce((sum,t)=>sum+t.pax,0);
+ save();fillFrom();renderLoad();lcd();
+ $("stageMsg").textContent=`${auto?(routeMode==="demo378"?"Demo detected":"GPS detected"):"Arrived at"} ${S[st.cur]} · ${alighted} passenger${alighted===1?"":"s"} got off · ${onboardNow()} onboard now.`;
+ const last=st.pts[st.pts.length-1];
+ updateAutoMsg();renderDemoProgress(); if(last)broadcast(last,true); // Force a live update; no waiting for the next GPS point.
+ else $("gpsMsg").textContent="Stop updated locally. Start GPS or Demo movement to send it to passengers.";
+}
+function renderStopButtons(){
+ const atEnd=st.cur>=S.length-1;
+ for(const id of ["nextStageBtn","trackNextBtn"]){
+   const b=$(id);
+   if(b){b.disabled=atEnd;b.textContent=atEnd?"Route completed ✓":`Reached ${S[st.cur+1]} ▶`;}
+ }
+ $("trackStopName").textContent=S[st.cur];
+}
+function renderLoad(){
+ $("curName").textContent=S[st.cur];
+ const seg=S.slice(0,-1).map((_,i)=>st.tickets.filter(t=>t.from<=i&&t.to>i).reduce((a,b)=>a+b.pax,0));
+ const max=Math.max(1,...seg);
+ $("bars").innerHTML=seg.map((v,i)=>`<div class="bar"><span>${S[i]} → ${S[i+1]}</span><i style="width:${v/max*40}%"></i><span>${v}</span></div>`).join("");
+ const onboard=onboardNow(),tp=st.tickets.reduce((a,b)=>a+b.pax,0);
+ $("sum").innerHTML=`<div>Onboard now<b>${onboard}</b></div><div>Total boarded<b>${tp}</b></div><div>Revenue<b>₹${st.tickets.reduce((a,b)=>a+b.fare,0)}</b></div><div>Peak load<b>${Math.max(0,...seg)}</b></div>`;
+ const m={};st.tickets.forEach(t=>{const k=S[t.from]+" → "+S[t.to];m[k]=(m[k]||0)+t.pax});
+ $("od").innerHTML=Object.keys(m).length?Object.entries(m).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="row" style="justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--bd)"><span>${k}</span><b>${v}</b></div>`).join(""):"No tickets yet.";
+ renderStopButtons();
+}
+
+// ---- Location tracking (offline-first buffer in localStorage) ----
+function addPt(lat,lng,acc,spd,isDemo=false){if(!(isDemo&&routeMode==='demo378'))autoDetectStop(lat,lng,acc,isDemo);st.pts.push({t:Date.now(),lat,lng,acc,spd,stage:st.cur,trip:st.trip,sent:false});if(st.pts.length>800)st.pts.shift();save();renderTrack();broadcast(st.pts[st.pts.length-1])}
+function stopAll(){runId++;if(watch!==null)navigator.geolocation.clearWatch(watch);if(demo!==null)clearInterval(demo);watch=demo=null;enteredAt=0;proximityStop=-1;demoArrivedAt=null;$('gpsBtn').textContent='Start GPS';$('demoBtn').textContent=routeMode==='demo378'?'▶ Simulate route 378':'Demo movement';$('demoBtn').disabled=false;$('gpsMsg').textContent='Tracking off.';renderDemoProgress()}
+async function toggleGps(isDemo){
+  const runningSame=isDemo?demo!==null:watch!==null;
+  stopAll();if(runningSame)return;
+  if(isDemo){
+    if(routeMode==='demo378'){
+      if(st.cur>=S.length-1){$('gpsMsg').textContent='Route finished. Reset trip to restart.';return}
+      const thisRun=runId;
+      $('gpsMsg').textContent='Loading streets from OpenStreetMap road routing…';
+      $('demoBtn').textContent='⏳ Loading road route';$('demoBtn').disabled=true;
+      try{demoRoad=await ROAD_378.loadRoad();}
+      catch(e){
+        if(thisRun===runId){
+          $('gpsMsg').textContent='Could not load road route: '+(e.message||String(e))+'. Check internet and try again. The demo will not jump across streets.';
+          $('demoBtn').disabled=false;$('demoBtn').textContent='↻ Retry road routing';
+        }
+        return;
+      }
+      if(thisRun!==runId||routeMode!=='demo378')return;
+      $('demoBtn').disabled=false;
+      // Existing demo trips retain tickets, but older straight-line progress cannot be
+      // converted to road distance, so only the progress within the current leg resets.
+      if(st.demoRoadVersion!==3){st.demoRoadVersion=3;st.demoFraction=0;save();}
+      demoFraction=inferDemoFraction();
+      const first=ROAD_378.positionAt(demoRoad.segments[st.cur],demoFraction*demoRoad.segments[st.cur].length);
+      addPt(first[0],first[1],8,0,true);
+      demoLastTick=performance.now();demoLastSample=demoLastTick;
+      demo=setInterval(()=>{
+        if(st.cur>=S.length-1){stopAll();$('gpsMsg').textContent='Route 378 demo finished ✓';return}
+        const now=performance.now();
+        const dt=Math.min(450,Math.max(0,now-demoLastTick));demoLastTick=now;
+        const leg=demoRoad.segments[st.cur];
+        const roadTravelMs=leg.length*3600/(DEMO_DRIVING_KMH*demoSpeedFactor);
+        // Speed factor scales actual driving time, not just stop-to-stop jumping.
+        if(demoFraction<1)demoFraction=Math.min(1,demoFraction+dt/Math.max(1000,roadTravelMs));
+        st.demoFraction=demoFraction;
+        const atStop=demoFraction>=1;
+        const point=ROAD_378.positionAt(leg,leg.length*demoFraction);
+        if(now-demoLastSample>=DEMO_SAMPLE_MS || (atStop&&demoArrivedAt===null)){
+          demoLastSample=now;addPt(point[0],point[1],8,atStop?0:DEMO_DRIVING_KMH,true);
+        }
+        if(atStop){
+          if(demoArrivedAt===null)demoArrivedAt=now;
+          if(now-demoArrivedAt>=3600){
+            nextStage(true); // Subtract alighting passengers only after reaching this stop.
+            const nextSeg=demoRoad.segments[st.cur];
+            if(nextSeg){const here=ROAD_378.positionAt(nextSeg,0);addPt(here[0],here[1],8,0,true)}
+          }
+        }
+        renderDemoProgress();
+      },DEMO_TICK_MS);
+      $('demoBtn').textContent='⏸ Pause road simulation';
+      $('gpsMsg').textContent='Road-following 378 demo running · updating passenger map.';
+      renderDemoProgress();
+    }else{
+      // Keep the old free-moving demo for future testing of the custom live route.
+      let la=st.pts.length?st.pts[st.pts.length-1].lat:12.9716;
+      let lo=st.pts.length?st.pts[st.pts.length-1].lng:77.5946;
+      demo=setInterval(()=>{la+=0.0004+Math.random()*0.0002;lo+=0.0005+(Math.random()-.5)*0.0003;addPt(la,lo,8,30+Math.random()*10,true)},1500);
+      $('demoBtn').textContent='Stop demo';$('gpsMsg').textContent='Simulated free movement.';
+    }
+    return;
+  }
+  if(routeMode==='demo378'){$('gpsMsg').textContent='Route 378 uses simulation only. Select Live GPS mode for future real tracking.';return;}
+  if(!window.isSecureContext){$("gpsMsg").textContent="GPS needs HTTPS. Open the hosted https:// link on your phone.";return;}
+  if(!navigator.geolocation){$("gpsMsg").textContent="This browser does not support GPS. Try Chrome.";return;}
+  try{
+    watch=navigator.geolocation.watchPosition(p=>{
+      $("gpsMsg").textContent="Live GPS on.";
+      addPt(p.coords.latitude,p.coords.longitude,p.coords.accuracy,p.coords.speed==null?0:p.coords.speed*3.6,false);
+    },e=>{
+      stopAll();
+      $("gpsMsg").textContent="GPS error: "+e.message+". Allow precise location in browser settings.";
+    },{enableHighAccuracy:true,maximumAge:2000,timeout:20000});
+    $("gpsBtn").textContent="Stop GPS";
+    $("gpsMsg").textContent="Waiting for phone GPS… Keep this page open.";
+  }catch(e){$("gpsMsg").textContent="GPS failed: "+e.message;}
+}
+function renderTrack(){
+ const p=st.pts,l=p[p.length-1];
+ $("loc").innerHTML=l?`<div>Latitude<b>${l.lat.toFixed(5)}</b></div><div>Longitude<b>${l.lng.toFixed(5)}</b></div><div>Speed<b>${(l.spd||0).toFixed(0)} km/h</b></div><div>Buffered points<b>${p.length}</b></div>`:`<div>Latitude<b>—</b></div><div>Longitude<b>—</b></div><div>Speed<b>—</b></div><div>Buffered points<b>0</b></div>`;
+ const c=$("cv"),x=c.getContext("2d");x.clearRect(0,0,c.width,c.height);if(p.length<2)return;
+ const la=p.map(a=>a.lat),lo=p.map(a=>a.lng),a0=Math.min(...la),a1=Math.max(...la),o0=Math.min(...lo),o1=Math.max(...lo),pad=20,sp=Math.max(a1-a0,o1-o0,1e-5);
+ const X=v=>pad+(v-o0)/sp*(c.width-2*pad),Y=v=>c.height-pad-(v-a0)/sp*(c.height-2*pad);
+ x.strokeStyle="#3fb950";x.lineWidth=3;x.beginPath();p.forEach((q,i)=>i?x.lineTo(X(q.lng),Y(q.lat)):x.moveTo(X(q.lng),Y(q.lat)));x.stroke();
+ x.fillStyle="#f5a623";x.beginPath();x.arc(X(l.lng),Y(l.lat),7,0,7);x.fill();
+}
+function exportData(){const b=new Blob([JSON.stringify({route:ROUTE,...st},null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=st.trip+".json";a.click()}
+function resetAll(){
+ if(!confirm('Clear tickets and track for a new trip in this mode?'))return;
+ stopAll();st=newTrip();enteredAt=0;proximityStop=-1;demoFraction=0;st.demoFraction=0;demoArrivedAt=null;save();
+ fillFrom();lcd();renderLoad();renderTrack();$('ticketBox').innerHTML='';
+ $('stageMsg').textContent='New trip started. Issue tickets for the first stop.';renderDemoProgress();
+ // Do NOT broadcast old location or old passenger counts from the previous trip.
+}
+function tab(k,b){["issue","load","track"].forEach(x=>$("t-"+x).classList.toggle("hide",x!==k));document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));b.classList.add("on");if(k==="load")renderLoad();if(k==="track")renderTrack()}
+applyModeUI();fillFrom();lcd();renderLoad();renderTrack();updateAutoMsg();renderDemoProgress();
+</script></body></html>

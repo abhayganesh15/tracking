@@ -1,0 +1,42 @@
+[
+  {
+    "external_tx_id": "ETM-JSON-9101",
+    "ticket_code": "TKT-JSON-9101",
+    "bus_code": "BUS_001",
+    "route_code": "RT_101",
+    "boarding_stop_code": "STOP_A",
+    "destination_stop_code": "STOP_C",
+    "passenger_qty": 3,
+    "fare_amount": 75.0,
+    "ticket_type": "group",
+    "payment_method": "upi",
+    "payment_status": "confirmed",
+    "upi_utr": "UTR9101001122"
+  },
+  {
+    "external_tx_id": "ETM-JSON-9102",
+    "ticket_code": "TKT-JSON-9102",
+    "bus_code": "BUS_001",
+    "route_code": "RT_101",
+    "boarding_stop_code": "STOP_B",
+    "destination_stop_code": "STOP_D",
+    "passenger_qty": 1,
+    "fare_amount": 20.0,
+    "ticket_type": "concession",
+    "payment_method": "cash",
+    "payment_status": "confirmed"
+  },
+  {
+    "external_tx_id": "ETM-JSON-9103",
+    "ticket_code": "TKT-JSON-9103",
+    "bus_code": "BUS_001",
+    "route_code": "RT_101",
+    "boarding_stop_code": "STOP_C",
+    "destination_stop_code": "STOP_E",
+    "passenger_qty": 1,
+    "fare_amount": 20.0,
+    "ticket_type": "regular",
+    "payment_method": "upi",
+    "payment_status": "pending"
+  }
+]

@@ -1,0 +1,5 @@
+external_tx_id,ticket_code,bus_code,route_code,boarding_stop_code,destination_stop_code,passenger_qty,fare_amount,ticket_type,payment_method,payment_status,upi_utr
+ETM-SAMPLE-9001,TKT-SAMPLE-9001,BUS_001,RT_101,STOP_A,STOP_D,2,70.00,group,upi,confirmed,UTR0099887766
+ETM-SAMPLE-9002,TKT-SAMPLE-9002,BUS_001,RT_101,STOP_B,STOP_E,1,30.00,regular,cash,confirmed,
+ETM-SAMPLE-9003,TKT-SAMPLE-9003,BUS_001,RT_101,STOP_C,STOP_E,1,20.00,regular,upi,pending,
+ETM-SAMPLE-9004,TKT-SAMPLE-9004,BUS_001,RT_101,STOP_A,STOP_E,1,0.00,pass,cash,confirmed,

@@ -1,0 +1,10 @@
+{
+  "name": "Smart Bus AI",
+  "description": "Automated passenger journey monitoring, dual-camera YOLOv5/SORT tracking, GPS stop association, ETM Cash/UPI ticket reconciliation, and authorized incident verification dashboard.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

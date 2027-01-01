@@ -1,0 +1,19 @@
+# Smart Bus AI FastAPI Service — Modern Python 3.11+ dependencies
+# NOTE: Do NOT use legacy pins from Silent-Face-Anti-Spoofing (torch==1.2.0 / numpy==1.17.0).
+
+# API server
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+pydantic>=2.9.0
+python-multipart>=0.0.12
+
+# Computer Vision & AI (verify licensing before commercial deployment!)
+numpy>=1.26.4,<2.1
+opencv-python-headless>=4.10.0
+onnxruntime>=1.19.0
+insightface>=0.7.3          # Code: MIT; pretrained packs (buffalo_l): non-commercial research only
+ultralytics>=8.3.0          # AGPL-3.0 (commercial license required for closed-source commercial use)
+
+# Vector DB & PostgreSQL
+qdrant-client>=1.12.0       # Apache-2.0
+psycopg[binary]>=3.2.0

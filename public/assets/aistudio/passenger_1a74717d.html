@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c5a2a">
+<title>Where is my bus? · BMTC Demo</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script defer src="route378.js?v=road-eta-v3"></script>
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+body{display:flex;flex-direction:column;min-height:100dvh;background:#f5f7f8;color:#15241c}
+header{background:#0c5a2a;color:white;padding:12px 14px;padding-top:calc(12px + env(safe-area-inset-top,0px));display:flex;align-items:center;justify-content:space-between;gap:10px}
+header b{font-size:17px}#st{font-size:12px;text-align:right;max-width:48%;overflow-wrap:anywhere}
+#notice{display:none;background:#fff4da;color:#5b3700;padding:9px 12px;font-size:13px;border-bottom:1px solid #edd598}
+#map{flex:1 1 auto;min-height:40vh;background:#e6edf1}.leaflet-container{font-family:inherit}
+#followBar{display:flex;align-items:center;gap:10px;justify-content:space-between;background:#e9f6ed;border-bottom:1px solid #d4e5d9;padding:6px 12px;font-size:12px;color:#24573a}
+#followBtn{border:1px solid #b7d5c0;background:white;color:#14532b;border-radius:8px;min-height:36px;padding:5px 12px;font-weight:700;cursor:pointer}
+#list{flex:0 0 auto;max-height:32dvh;min-height:64px;overflow:auto;background:white;color:#18251e;box-shadow:0 -2px 10px #0001}
+#listHead{font-size:12px;color:#526658;padding:10px 12px 2px;font-weight:600}
+.b{display:block;width:100%;padding:12px;text-align:left;border:0;border-bottom:1px solid #ebefec;background:white;color:inherit;font:inherit;cursor:pointer}
+.b:active,.b:focus-visible{background:#e9f6ec}.b strong{font-size:15px}
+.counts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.counts span{font-weight:700;font-size:13px;background:#e8f5e9;color:#175b31;padding:5px 9px;border-radius:999px}
+
+.counts span:first-child{background:#fff1ce;color:#704700}
+.counts .crowd{border:1px solid transparent}
+.counts .crowd.empty{background:#e5f5e9;color:#135c2b;border-color:#b9e3c4}
+.counts .crowd.moderate{background:#fff4d3;color:#785000;border-color:#f5de91}
+.counts .crowd.crowded{background:#fff0df;color:#a34b04;border-color:#f3cd99}
+.counts .crowd.full{background:#ffe5e5;color:#a92020;border-color:#f0b6b6}
+.eta{color:#12623a!important;font-weight:700;font-size:13px!important;margin-top:6px!important}
+#crowdHint{font-size:11px;color:#67776b;padding:0 12px 7px}
+.b small{color:#546459;display:block;font-size:12px;line-height:1.55;margin-top:3px}
+#empty{padding:13px;color:#5e6d64;font-size:14px}
+.leaflet-control-attribution{font-size:10px!important}
+</style></head><body>
+<header><b>🚌 Where is my bus?</b><span id="st" role="status">Connecting…</span></header>
+<div id="notice" role="alert"></div>
+<div id="followBar"><span>🟢 Route 378 · road-following demo + next-stop ETA</span><button id="followBtn" type="button" aria-pressed="true">📍 Follow: ON</button></div>
+<div id="map" aria-label="Live bus location map"></div>
+<div id="list"><div id="listHead">LIVE BUS LOCATIONS · DEMO</div><div id="crowdHint">Crowd level is estimated from tickets · assumed capacity: 50 passengers</div><div id="rows"><div id="empty">Waiting for bus updates…</div></div></div>
+<script>
+window.addEventListener("DOMContentLoaded", () => {
+const SUPABASE_URL="https://sukghngimlbjlyuzlsgh.supabase.co",SUPABASE_KEY="sb_publishable_btijRDJW_27bGgAj52-gSA_UdemMmv2";
+const statusEl=document.getElementById("st"),noticeEl=document.getElementById("notice"),rowsEl=document.getElementById("rows");
+const BUS_CAPACITY=50; // Demo assumption. Change this number to match your bus. No database changes needed.
+const showNotice=msg=>{noticeEl.textContent=msg;noticeEl.style.display=msg?"block":"none"};
+if(!window.L){statusEl.textContent="Map library unavailable";showNotice("Check your internet connection and reload this page.");return;}
+const map=L.map("map",{zoomControl:true}).setView([12.9716,77.5946],12);
+const tiles=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
+  maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
+}).addTo(map);
+let tileErrors=0,hasLoadedTile=false;
+tiles.on("tileload",()=>{hasLoadedTile=true;if(tileErrors)showNotice("");tileErrors=0});
+tiles.on("tileerror",()=>{if(!hasLoadedTile&&++tileErrors>=3)showNotice("Map tiles failed to load. Open the HTTPS hosted link (not a local file), check your connection and refresh.")});
+if(location.protocol==="file:")showNotice("You opened a local file. Upload this app to an HTTPS host for reliable map tiles and mobile GPS.");
+if(!window.supabase){statusEl.textContent="Connection library unavailable";return;}
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const buses=new Map(),markers=new Map(),animations=new Map(),arrivalTimes=new Map();
+let selectedBus=null,firstBus=true,realtimeConnected=false,lastPollOk=false,busy=false,followBus=true,lastCenterMove=0;
+const ROAD_378=window.Route378Road;
+const route378Stops=ROAD_378.stops.map(s=>[s.lat,s.lng,s.name]);
+const routeLine=L.polyline([],{color:'#1877b9',weight:4,opacity:.8});
+const routeDots=L.layerGroup(route378Stops.map(s=>L.circleMarker([s[0],s[1]],{radius:3,weight:1,color:'#176892',fillColor:'#fff',fillOpacity:1}).bindTooltip(s[2])));
+let guideShown=false,roadRoute=null,roadError='';
+const routeState=new Map(),roadProgress=new Map();
+let roadLoading=false;
+const followBtn=document.getElementById('followBtn');
+followBtn.addEventListener('click',()=>{
+ followBus=!followBus;followBtn.setAttribute('aria-pressed',String(followBus));
+ followBtn.textContent=followBus?'📍 Follow: ON':'📍 Follow: OFF';
+ if(followBus&&selectedBus&&markers.has(selectedBus))map.panTo(markers.get(selectedBus).getLatLng(),{animate:true,duration:.5});
+});
+function moveMarkerSmoothly(id,target,deltaMs){
+ const marker=markers.get(id);if(!marker)return;
+ const old=animations.get(id);if(old){cancelAnimationFrame(old);animations.delete(id)}
+ const from=marker.getLatLng(),to=L.latLng(target);
+ if(from.distanceTo(to)<.7){marker.setLatLng(to);return}
+ // Smooth the network update over the expected time until the next one.
+ const duration=Math.min(4800,Math.max(700,deltaMs-100));
+ const started=performance.now();
+ const frame=now=>{
+   const t=Math.min(1,(now-started)/duration);
+   const lat=from.lat+(to.lat-from.lat)*t,lng=from.lng+(to.lng-from.lng)*t;
+   marker.setLatLng([lat,lng]);
+   // Follow the bus only when it nears the edge of the visible map.
+   if(followBus&&selectedBus===id&&now-lastCenterMove>750&&!map.getBounds().pad(-.27).contains([lat,lng])){
+     lastCenterMove=now;map.panTo([lat,lng],{animate:true,duration:.45});
+   }
+   if(t<1)animations.set(id,requestAnimationFrame(frame));else animations.delete(id);
+ };
+ animations.set(id,requestAnimationFrame(frame));
+}
+function moveMarkerAlongRoad(id,target,deltaMs,prev,current){
+  const marker=markers.get(id);if(!marker){return}
+  const idx=ROAD_378.stops.findIndex(s=>s.name===current.stage);
+  if(idx<0||idx>=roadRoute.segments.length){moveMarkerSmoothly(id,target,deltaMs);return}
+  const leg=roadRoute.segments[idx];
+  const start=ROAD_378.project(leg,marker.getLatLng().lat,marker.getLatLng().lng);
+  const goal=ROAD_378.project(leg,Number(target[0]),Number(target[1]));
+  if(goal.metres<start.metres-8||start.offRoadMetres>100||goal.offRoadMetres>100){moveMarkerSmoothly(id,target,deltaMs);return}
+  const active=animations.get(id);if(active){cancelAnimationFrame(active);animations.delete(id)}
+  const from=start.metres,to=goal.metres;
+  const duration=Math.min(4800,Math.max(400,deltaMs-80));
+  const begun=performance.now();
+  function frame(now){
+    const t=Math.min(1,(now-begun)/duration);
+    const pos=ROAD_378.positionAt(leg,from+(to-from)*t);
+    marker.setLatLng(pos);
+    if(followBus&&selectedBus===id&&now-lastCenterMove>750&&!map.getBounds().pad(-.27).contains(pos)){
+      lastCenterMove=now;map.panTo(pos,{animate:true,duration:.45});
+    }
+    if(t<1)animations.set(id,requestAnimationFrame(frame));else animations.delete(id);
+  }
+  animations.set(id,requestAnimationFrame(frame));
+}
+function validBus(r){return r&&r.bus_id&&Number.isFinite(Number(r.lat))&&Number.isFinite(Number(r.lng))&&Math.abs(Number(r.lat))<=90&&Math.abs(Number(r.lng))<=180;}
+function age(when){const diff=Date.now()-new Date(when).getTime();if(!Number.isFinite(diff))return "unknown time";const secs=Math.max(0,Math.floor(diff/1000));return secs<60?secs+"s ago":Math.floor(secs/60)+"m ago";}
+function label(s){return s===null||s===undefined?"—":String(s)}
+function safeNum(n){return Number.isFinite(Number(n))?Math.round(Number(n)):0}
+function ticketsIssued(r){return r.tickets_issued==null?"—":String(safeNum(r.tickets_issued))}
+function crowdLevel(value){
+  const n=Math.max(0,safeNum(value));
+  if(n===0)return {text:"🟢 Empty",className:"empty"};
+  if(n<=Math.floor(BUS_CAPACITY*0.30))return {text:"🟢 Mostly empty",className:"empty"};
+  if(n<Math.floor(BUS_CAPACITY*0.70))return {text:"🟡 Moderate",className:"moderate"};
+  if(n<BUS_CAPACITY)return {text:"🟠 Crowded",className:"crowded"};
+  return {text:"🔴 Full",className:"full"};
+}
+function demoNextStop(r){
+  if(!String(r.bus_id).startsWith('DEMO-378'))return '';
+  const i=ROAD_378.stops.findIndex(s=>s.name===r.stage);
+  if(i<0)return 'Next stop: not available';
+  if(i>=ROAD_378.stops.length-1)return '🏁 Route completed';
+  const name=ROAD_378.stops[i+1].name;
+  if(!roadRoute)return roadError?'⏱ Next: '+name+' · road ETA unavailable':'⏱ Next: '+name+' · loading road ETA…';
+  const seg=roadRoute.segments[i];
+  const pos=ROAD_378.project(seg,Number(r.lat),Number(r.lng));
+  const remaining=Math.max(0,seg.length-pos.metres);
+  const info=routeState.get(r.bus_id);
+  const factor=info?.factor||10;
+  // Estimate travel time without traffic using 32km/h default; factor inferred
+  // from incoming road-progress samples, 10x until enough points have arrived.
+  const normalSec=remaining/(32*1000/3600),demoSec=normalSec/factor;
+  const recent=Date.now()-new Date(r.updated_at).getTime()<30000;
+  return '⏱ Next: '+name+' · '+(recent?ROAD_378.etaText(demoSec)+' demo':'last update stale')+' · '+ROAD_378.etaText(normalSec)+' normal';
+}
+async function loadRoadGuide(){
+  if(roadRoute||roadLoading)return;
+  roadLoading=true;
+  try{
+    roadRoute=await ROAD_378.loadRoad();
+    roadError='';
+    const pts=[];
+    for(const seg of roadRoute.segments){for(const point of seg.points){
+      if(!pts.length || ROAD_378.distance(pts[pts.length-1],point)>.2)pts.push(point);
+    }}
+    routeLine.setLatLngs(pts);
+    if(!guideShown){routeLine.addTo(map);routeDots.addTo(map);guideShown=true}
+    document.querySelector('#followBar span').textContent='🟢 Blue line: car-routed roads (demo) · ETA is approximate';
+    render();
+  }catch(e){
+    roadError=String(e.message||e);
+    document.querySelector('#followBar span').textContent='⚠️ Road route not available · '+roadError;
+    console.warn('Road route unavailable:',e);
+  }finally{roadLoading=false}
+}
+function render(){
+  rowsEl.replaceChildren();
+  if(!buses.size){const d=document.createElement("div");d.id="empty";d.textContent="No buses reporting yet. Start GPS or Demo movement on the conductor phone.";rowsEl.append(d);return;}
+  for(const r of buses.values()){
+    const button=document.createElement("button");button.type="button";button.className="b";
+    const title=document.createElement("strong");title.textContent=label(r.route)+" · "+label(r.bus_id);
+    const sub=document.createElement("small");sub.textContent="Near "+label(r.stage)+" · "+safeNum(r.speed)+" km/h · "+safeNum(r.onboard)+" onboard · "+age(r.updated_at)+(String(r.bus_id).startsWith("DEMO-")?" · Simulated GPS":"");
+    const stats=document.createElement("div");stats.className="counts";
+    const tickets=document.createElement("span");tickets.textContent="🎫 "+ticketsIssued(r)+" tickets issued";
+    const onboard=document.createElement("span");onboard.textContent="👥 "+safeNum(r.onboard)+" onboard";
+    const crowd=crowdLevel(r.onboard);
+    const crowdBadge=document.createElement("span");crowdBadge.className="crowd "+crowd.className;
+    crowdBadge.textContent=crowd.text;
+    crowdBadge.setAttribute("aria-label","Estimated bus crowd level: "+crowd.text.replace(/^[^A-Za-z]+/,""));
+    stats.append(tickets,onboard,crowdBadge);
+    const eta=document.createElement('small');eta.className='eta';eta.textContent=demoNextStop(r);
+    button.append(title,stats,sub,eta);
+    button.addEventListener("click",()=>{selectedBus=r.bus_id;map.setView(markers.get(r.bus_id)?.getLatLng()||[Number(r.lat),Number(r.lng)],16);markers.get(r.bus_id)?.openPopup()});
+    rowsEl.append(button);
+  }
+}
+function updateBus(r){
+  if(!validBus(r))return;
+  const prev=buses.get(r.bus_id),incomingTime=new Date(r.updated_at).getTime();
+  // Prevent slower polling responses from sending the marker backward.
+  if(prev && Number.isFinite(incomingTime) && incomingTime<=new Date(prev.updated_at).getTime())return;
+  const lat=Number(r.lat),lng=Number(r.lng),now=performance.now();
+  const elapsed=arrivalTimes.has(r.bus_id)?now-arrivalTimes.get(r.bus_id):(realtimeConnected?1300:5000);
+  arrivalTimes.set(r.bus_id,now);
+  // Infer effective presentation speed from observed distance along the road.
+  if(roadRoute&&String(r.bus_id).startsWith('DEMO-378')){
+    const i=ROAD_378.stops.findIndex(s=>s.name===r.stage);
+    if(i>=0&&i<roadRoute.segments.length){
+      const prog=ROAD_378.project(roadRoute.segments[i],lat,lng).metres;
+      const old=roadProgress.get(r.bus_id);
+      let factor=routeState.get(r.bus_id)?.factor||10;
+      if(old && old.stage===i){
+        const delta=prog-old.meters,secs=(incomingTime-old.time)/1000;
+        if(secs>=.45&&secs<=15&&delta>=5){
+          const candidate=(delta/secs)/(32*1000/3600);
+          if(candidate>=2&&candidate<=26)factor=0.55*factor+0.45*candidate;
+        }
+      }
+      roadProgress.set(r.bus_id,{stage:i,meters:prog,time:incomingTime});
+      routeState.set(r.bus_id,{factor});
+    }
+  }
+  buses.set(r.bus_id,r);
+  let marker=markers.get(r.bus_id);
+  if(marker){
+    const newTrip=prev && prev.trip!==r.trip;
+    if(newTrip){const frame=animations.get(r.bus_id);if(frame)cancelAnimationFrame(frame);animations.delete(r.bus_id);marker.setLatLng([lat,lng])}
+    else if(roadRoute&&String(r.bus_id).startsWith('DEMO-378')&&prev&&prev.stage===r.stage){
+      moveMarkerAlongRoad(r.bus_id,[lat,lng],elapsed,prev,r);
+    }else moveMarkerSmoothly(r.bus_id,[lat,lng],elapsed);
+  }else{marker=L.marker([lat,lng]).addTo(map);markers.set(r.bus_id,marker)}
+  if(String(r.bus_id).startsWith('DEMO-378')){if(roadRoute&&!guideShown){routeLine.addTo(map);routeDots.addTo(map);guideShown=true}if(!roadRoute)loadRoadGuide();}
+  const popup=document.createElement('div');
+  const title=document.createElement('b');title.textContent=label(r.route)+' · '+label(r.bus_id);
+  const details=document.createElement('div');details.textContent='Tickets issued: '+ticketsIssued(r)+' | Onboard: '+safeNum(r.onboard)+' | Crowd: '+crowdLevel(r.onboard).text+' | '+age(r.updated_at)+' | '+demoNextStop(r);
+  popup.append(title,details);marker.bindPopup(popup);
+  if(firstBus){firstBus=false;selectedBus=r.bus_id;map.setView([lat,lng],14)}
+  render();
+}
+function updateStatus(){statusEl.textContent=realtimeConnected?"● Live":lastPollOk?"● Updating every 5s":"Connecting…"}
+async function refresh(){
+  if(busy)return;busy=true;
+  try{
+    const {data,error}=await sb.from("bus_live").select("*");
+    if(error)throw error;
+    lastPollOk=true;
+    // Keep the most recent live values even when real-time events arrive during a fetch.
+    for(const r of data||[]){const old=buses.get(r.bus_id);if(!old||new Date(r.updated_at)>=new Date(old.updated_at))updateBus(r);}
+    updateStatus();render();
+  }catch(err){lastPollOk=false;statusEl.textContent="Database error";showNotice("Could not read bus_live from Supabase: "+(err.message||String(err)));console.error(err)}
+  finally{busy=false;}
+}
+// Database changes appear instantly when Realtime is enabled. Polling works even when it is not.
+sb.channel("bus-live-passenger").on("postgres_changes",{
+  event:"*",schema:"public",table:"bus_live"
+},payload=>{if(payload.eventType==="DELETE"){
+  const id=payload.old?.bus_id;if(id){buses.delete(id);roadProgress.delete(id);routeState.delete(id);if(animations.has(id))cancelAnimationFrame(animations.get(id));animations.delete(id);arrivalTimes.delete(id);if(markers.has(id)){map.removeLayer(markers.get(id));markers.delete(id)}render()}
+}else if(payload.new)updateBus(payload.new)}).subscribe(state=>{
+  realtimeConnected=state==="SUBSCRIBED";
+  updateStatus();
+});
+refresh();setInterval(refresh,5000);setInterval(render,10000);
+setTimeout(()=>map.invalidateSize(),500);
+});
+</script></body></html>

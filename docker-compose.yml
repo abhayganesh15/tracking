@@ -1,0 +1,82 @@
+# Full-Stack Production Deployment Stack (run on a Docker-enabled host)
+# Wires PostgreSQL + Qdrant (vector search) + Python FastAPI AI Service + Node.js Web App.
+#
+# NOTE: Replace placeholder passwords via a local `.env` file (never commit secrets).
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-smart_bus}
+      POSTGRES_USER: ${POSTGRES_USER:-smart_bus_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_in_env}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-smart_bus_user} -d ${POSTGRES_DB:-smart_bus}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    restart: unless-stopped
+    volumes:
+      - qdrant_data:/qdrant/storage
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+
+  ai-service:
+    build: ./python-ai-service
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-smart_bus_faces}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-smart_bus_user}:${POSTGRES_PASSWORD:-change_me_in_env}@postgres:5432/${POSTGRES_DB:-smart_bus}
+      INSIGHTFACE_MODEL_PACK: ${INSIGHTFACE_MODEL_PACK:-buffalo_l}
+      FAS_MODEL_DIR: /models/anti_spoof_models
+      FACE_COSINE_THRESHOLD: ${FACE_COSINE_THRESHOLD:-0.45}
+      LIVENESS_THRESHOLD: ${LIVENESS_THRESHOLD:-0.55}
+      ALLOWED_ORIGINS: http://localhost:3000
+    volumes:
+      # Mount your licensed MiniFASNet ONNX weights here if available
+      - ./models/anti_spoof_models:/models/anti_spoof_models:ro
+    ports:
+      - "8000:8000"
+
+  web-app:
+    image: node:22-alpine
+    working_dir: /app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    volumes:
+      - .:/app
+    command: sh -c "npm ci && npm run build && NODE_ENV=production npm start"
+    environment:
+      PORT: 3000
+      SQL_HOST: postgres
+      SQL_DB_NAME: ${POSTGRES_DB:-smart_bus}
+      SQL_USER: ${POSTGRES_USER:-smart_bus_user}
+      SQL_PASSWORD: ${POSTGRES_PASSWORD:-change_me_in_env}
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-smart_bus_faces}
+      AI_SERVICE_URL: http://ai-service:8000
+    ports:
+      - "3000:3000"
+
+volumes:
+  pg_data:
+  qdrant_data:
